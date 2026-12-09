@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from collections.abc import Callable
 from contextlib import suppress
@@ -46,6 +47,8 @@ from meeting_transcriber.storage.transcript_store import (
     TranscriptNotFoundError,
     TranscriptStore,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class TranscriptionWorkflowError(RuntimeError):
@@ -388,6 +391,7 @@ class MeetingTranscriptionService:
                 except DiarizationCancelled as error:
                     raise TranscriptionCancelled(str(error)) from error
                 except DiarizationRuntimeError as error:
+                    logger.warning("Remote-speaker separation unavailable", exc_info=True)
                     current = current.with_warning(
                         f"Remote-speaker separation was unavailable: {error}"
                     )
@@ -397,11 +401,14 @@ class MeetingTranscriptionService:
             self.session_service.transition_state(current.session_id, SessionState.READY)
             current = current.transition(TranscriptionJobState.COMPLETED)
             self._persist_current(current)
+            logger.info("Transcription completed for session %s", current.session_id)
         except TranscriptionCancelled:
+            logger.info("Transcription cancelled for session %s", current.session_id)
             current = current.transition(TranscriptionJobState.CANCELLED)
             self._persist_current(current)
             self._restore_recorded_state(current.session_id)
         except Exception as error:
+            logger.exception("Transcription failed for session %s", current.session_id)
             message = f"{type(error).__name__}: {error}"
             if current.state in {
                 TranscriptionJobState.PREPARING,

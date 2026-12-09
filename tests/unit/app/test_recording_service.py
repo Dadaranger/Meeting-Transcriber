@@ -27,6 +27,7 @@ from meeting_transcriber.capture.devices import (
 )
 from meeting_transcriber.capture.levels import AudioLevelSnapshot
 from meeting_transcriber.capture.manifest import CaptureJournalState, CaptureManifest
+from meeting_transcriber.capture.recorder import CaptureHealth
 from meeting_transcriber.capture.streams import (
     AudioInputStream,
     AudioStreamFactory,
@@ -79,6 +80,7 @@ class FakeCapture:
         self.started = False
         self.paused = False
         self.stopped = False
+        self.reported_health = CaptureHealth()
 
     def start(self) -> CaptureManifest:
         if self.fail_start:
@@ -103,6 +105,9 @@ class FakeCapture:
     def resume(self) -> None:
         assert self.paused
         self.paused = False
+
+    def health(self) -> CaptureHealth:
+        return self.reported_health
 
 
 class FakePreflight:
@@ -430,3 +435,17 @@ def test_interrupted_capture_manifest_marks_session_interrupted(tmp_path: Path) 
 
     assert result.session.state is SessionState.INTERRUPTED
     assert not service.is_recording
+
+
+def test_capture_health_is_polled_from_the_active_recording(tmp_path: Path) -> None:
+    service, sessions, _discovery, captures = _service(tmp_path)
+    draft = sessions.create_draft("Weekly sync")
+    assert service.capture_health() == CaptureHealth()
+
+    service.start(draft.session_id, "mic", "loopback", consent_confirmed=True)
+    assert captures.capture is not None
+    captures.capture.reported_health = CaptureHealth(failures=("microphone: device lost",))
+
+    assert service.capture_health().failed
+    service.stop()
+    assert service.capture_health() == CaptureHealth()

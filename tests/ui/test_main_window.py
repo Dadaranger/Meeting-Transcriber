@@ -21,6 +21,7 @@ from meeting_transcriber.capture.devices import (
     AudioDeviceKind,
 )
 from meeting_transcriber.capture.manifest import CaptureJournalState, CaptureManifest
+from meeting_transcriber.capture.recorder import CaptureHealth
 from meeting_transcriber.domain.session import MeetingSession, SessionOrigin, SessionState
 from meeting_transcriber.domain.transcript import (
     TranscriptDocument,
@@ -40,7 +41,8 @@ from meeting_transcriber.storage.meeting_notes_store import (
 from meeting_transcriber.storage.review_store import ReviewStore
 from meeting_transcriber.storage.session_store import SessionStore
 from meeting_transcriber.storage.transcript_store import TranscriptStore
-from meeting_transcriber.ui.main_window import APP_STYLE, MainWindow
+from meeting_transcriber.ui.main_window import MainWindow
+from meeting_transcriber.ui.style import APP_STYLE
 
 
 class FakeAudioDiscovery:
@@ -74,6 +76,8 @@ class FakeRecordingWorkflow:
         self.preflight_calls: list[tuple[str, str, str, bool]] = []
         self._recording: bool = False
         self._preflighting: bool = False
+        self.health = CaptureHealth()
+        self.stop_states: list[SessionState] = []
 
     @property
     def is_recording(self) -> bool:
@@ -124,7 +128,9 @@ class FakeRecordingWorkflow:
 
     def stop(self) -> RecordingStopResult:
         session = self.sessions.recent_sessions()[0]
-        recorded = self.sessions.transition_state(session.session_id, SessionState.RECORDED)
+        target = SessionState.INTERRUPTED if self.health.failed else SessionState.RECORDED
+        recorded = self.sessions.transition_state(session.session_id, target)
+        self.stop_states.append(target)
         self._recording = False
         return RecordingStopResult(
             recorded,
@@ -141,6 +147,9 @@ class FakeRecordingWorkflow:
 
     def latest_levels(self) -> RecordingLevels:
         return RecordingLevels(microphone=0.2, system_audio=0.8)
+
+    def capture_health(self) -> CaptureHealth:
+        return self.health
 
     def pause(self) -> MeetingSession:
         session = self.sessions.recent_sessions()[0]
@@ -845,3 +854,116 @@ def test_history_launches_and_completes_offline_transcription(
     assert "Project Atlas" in text
     assert "DECISIONS\n---------\n- Ship Friday" in text
     assert "[ ] Morgan: publish notes" in text
+
+
+def _start_fake_recording(
+    qtbot: QtBot, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        QInputDialog,
+        "getText",
+        lambda *args, **kwargs: ("Client interview", True),
+    )
+    qtbot.mouseClick(  # type: ignore[no-untyped-call]
+        window.home_page.start_button,
+        Qt.MouseButton.LeftButton,
+    )
+    qtbot.mouseClick(  # type: ignore[no-untyped-call]
+        window.recording_page.consent_checkbox,
+        Qt.MouseButton.LeftButton,
+    )
+    qtbot.mouseClick(  # type: ignore[no-untyped-call]
+        window.recording_page.begin_button,
+        Qt.MouseButton.LeftButton,
+    )
+
+
+def test_source_failure_during_recording_stops_and_alerts_the_user(
+    qtbot: QtBot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = MeetingSessionService(SessionStore(tmp_path))
+    workflow = FakeRecordingWorkflow(service)
+    window = MainWindow(service, FakeAudioDiscovery(), workflow)
+    qtbot.addWidget(window)
+    warnings: list[str] = []
+
+    def fake_warning(
+        _parent: object, _title: str, text: str, *args: object, **kwargs: object
+    ) -> QMessageBox.StandardButton:
+        warnings.append(text)
+        return QMessageBox.StandardButton.Ok
+
+    monkeypatch.setattr(QMessageBox, "warning", fake_warning)
+    _start_fake_recording(qtbot, window, monkeypatch)
+    assert len(workflow.start_calls) == 1
+    assert window.capture_health_timer.isActive()
+
+    workflow.health = CaptureHealth(failures=("microphone: OSError: device removed",))
+    window._check_capture_health()
+
+    assert not workflow.is_recording
+    assert workflow.stop_states == [SessionState.INTERRUPTED]
+    assert not window.capture_health_timer.isActive()
+    assert window.recording_page.recording_card.isHidden()
+    assert window.home_button.isEnabled()
+    assert warnings and "device removed" in warnings[0]
+
+
+def test_silent_microphone_shows_a_live_warning_and_clears_it(
+    qtbot: QtBot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = MeetingSessionService(SessionStore(tmp_path))
+    workflow = FakeRecordingWorkflow(service)
+    window = MainWindow(service, FakeAudioDiscovery(), workflow)
+    qtbot.addWidget(window)
+    _start_fake_recording(qtbot, window, monkeypatch)
+
+    workflow.health = CaptureHealth(stalled_sources=(AudioDeviceKind.MICROPHONE,))
+    window._check_capture_health()
+
+    assert workflow.is_recording
+    assert not window.recording_page.capture_warning_label.isHidden()
+    assert "microphone" in window.recording_page.capture_warning_label.text()
+
+    workflow.health = CaptureHealth()
+    window._check_capture_health()
+
+    assert window.recording_page.capture_warning_label.isHidden()
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda *args, **kwargs: QMessageBox.StandardButton.Ok,
+    )
+    window._stop_recording()
+    assert workflow.stop_states == [SessionState.RECORDED]
+
+
+def test_diagnostics_opens_the_log_folder(qtbot: QtBot, tmp_path: Path) -> None:
+    opened: list[Path] = []
+
+    def fake_open_path(path: Path) -> bool:
+        opened.append(path)
+        return True
+
+    service = MeetingSessionService(SessionStore(tmp_path / "meetings"))
+    window = MainWindow(
+        service,
+        FakeAudioDiscovery(),
+        FakeRecordingWorkflow(service),
+        folder_opener=fake_open_path,
+        log_directory=tmp_path / "logs",
+    )
+    qtbot.addWidget(window)
+
+    qtbot.mouseClick(  # type: ignore[no-untyped-call]
+        window.diagnostics_page.open_log_folder_button,
+        Qt.MouseButton.LeftButton,
+    )
+
+    assert opened == [tmp_path / "logs"]
+    assert (tmp_path / "logs").is_dir()
+    assert str(tmp_path / "logs") in window.diagnostics_page.log_card.value_label.text()

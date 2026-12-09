@@ -8,10 +8,8 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
     QHBoxLayout,
-    QLabel,
     QProgressBar,
     QPushButton,
-    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -20,17 +18,7 @@ from meeting_transcriber.app.storage_health import DiskSpaceStatus
 from meeting_transcriber.capture.devices import AudioDevice, AudioDeviceCatalog
 from meeting_transcriber.domain.session import CONSENT_STATEMENT, MeetingSession
 from meeting_transcriber.ui.scrolling import create_scrollable_page, reset_scroll_position
-
-
-def _label(text: str, object_name: str | None = None, *, wrap: bool = False) -> QLabel:
-    label = QLabel(text)
-    if object_name is not None:
-        label.setObjectName(object_name)
-    label.setWordWrap(wrap)
-    if wrap:
-        label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
-        label.setMinimumWidth(0)
-    return label
+from meeting_transcriber.ui.widgets import make_label as _label
 
 
 class RecordingPage(QWidget):
@@ -185,6 +173,10 @@ class RecordingPage(QWidget):
         self.live_storage_label = _label("", "muted", wrap=True)
         self.live_storage_label.setAccessibleName("Live available meeting storage")
         recording_layout.addWidget(self.live_storage_label)
+        self.capture_warning_label = _label("", "captureWarning", wrap=True)
+        self.capture_warning_label.setAccessibleName("Audio capture warning")
+        self.capture_warning_label.hide()
+        recording_layout.addWidget(self.capture_warning_label)
 
         recording_layout.addWidget(_label("Microphone level", "muted"))
         self.microphone_level = QProgressBar()
@@ -273,7 +265,14 @@ class RecordingPage(QWidget):
         self._elapsed_timer.start()
         reset_scroll_position(self.scroll_area)
 
+    def show_capture_warning(self, message: str | None) -> None:
+        """Show or clear a live warning that a source has stopped delivering audio."""
+
+        self.capture_warning_label.setText(message or "")
+        self.capture_warning_label.setVisible(bool(message))
+
     def recording_finished(self) -> None:
+        self.show_capture_warning(None)
         self._elapsed_timer.stop()
         self._recording_started_monotonic = None
         self._pause_started_monotonic = None
