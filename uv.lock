@@ -1018,7 +1018,7 @@ wheels = [
 
 [[package]]
 name = "meeting-transcriber"
-version = "0.1.5"
+version = "0.1.6"
 source = { editable = "." }
 dependencies = [
     { name = "pyaudiowpatch", marker = "sys_platform == 'win32'" },

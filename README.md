@@ -12,7 +12,7 @@ applications. It works through native desktop audio capture, so it does not need
 join the call as a bot and is not tied to Zoom, Microsoft Teams, Google Meet, or
 another provider.
 
-> **Desktop preview:** version 0.1.5 is ready for hands-on testing, but it is not yet
+> **Desktop preview:** version 0.1.6 is ready for hands-on testing, but it is not yet
 > a fully qualified production release. Review the [known limitations](#known-limitations)
 > before relying on it for an important meeting.
 
@@ -21,9 +21,9 @@ another provider.
 ### macOS 13 or newer
 
 - **Apple Silicon (M1, M2, M3, M4, or newer):**
-  [download the arm64 DMG](https://github.com/Dadaranger/Meeting-Transcriber/releases/download/v0.1.5-preview.1/Meeting-Transcriber-0.1.5-macOS-arm64.dmg)
+  [download the arm64 DMG](https://github.com/Dadaranger/Meeting-Transcriber/releases/download/v0.1.6-preview.1/Meeting-Transcriber-0.1.6-macOS-arm64.dmg)
 - **Intel Mac:**
-  [download the x86_64 DMG](https://github.com/Dadaranger/Meeting-Transcriber/releases/download/v0.1.5-preview.1/Meeting-Transcriber-0.1.5-macOS-x86_64.dmg)
+  [download the x86_64 DMG](https://github.com/Dadaranger/Meeting-Transcriber/releases/download/v0.1.6-preview.1/Meeting-Transcriber-0.1.6-macOS-x86_64.dmg)
 
 To check your Mac type, open the Apple menu, choose **About This Mac**, and look at
 **Chip** or **Processor**. DMG and ZIP downloads contain the application, Python
@@ -46,11 +46,11 @@ ScreenCaptureKit interface to receive meeting/system audio.
 
 ### Windows 10 or 11
 
-[Download the Meeting Transcriber 0.1.5 preview installer](https://github.com/Dadaranger/Meeting-Transcriber/releases/download/v0.1.5-preview.1/Meeting-Transcriber-0.1.5-Setup.exe)
+[Download the Meeting Transcriber 0.1.6 preview installer](https://github.com/Dadaranger/Meeting-Transcriber/releases/download/v0.1.6-preview.1/Meeting-Transcriber-0.1.6-Setup.exe)
 
 You can also download the
-[portable ZIP](https://github.com/Dadaranger/Meeting-Transcriber/releases/download/v0.1.5-preview.1/Meeting-Transcriber-0.1.5-portable.zip)
-or [verify all release checksums](https://github.com/Dadaranger/Meeting-Transcriber/releases/download/v0.1.5-preview.1/SHA256SUMS.txt).
+[portable ZIP](https://github.com/Dadaranger/Meeting-Transcriber/releases/download/v0.1.6-preview.1/Meeting-Transcriber-0.1.6-portable.zip)
+or [verify all release checksums](https://github.com/Dadaranger/Meeting-Transcriber/releases/download/v0.1.6-preview.1/SHA256SUMS.txt).
 
 The installer includes the desktop application, Python runtime, Windows audio
 capture, and offline transcription engine. You do not need to install Python or use
@@ -58,7 +58,7 @@ a terminal.
 
 Install the Windows preview:
 
-1. Download `Meeting-Transcriber-0.1.5-Setup.exe` from the link above.
+1. Download `Meeting-Transcriber-0.1.6-Setup.exe` from the link above.
 2. Open the downloaded file and follow the setup wizard. Installation is per-user
    and does not require administrator access.
 3. Open **Meeting Transcriber** from the Start menu.
@@ -246,7 +246,7 @@ Build the frozen Windows application and installer with:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_installer.ps1 -AppVersion 0.1.5
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_installer.ps1 -AppVersion 0.1.6
 ```
 
 On macOS 13 or newer, compile the ScreenCaptureKit helper and build the app, DMG, and
