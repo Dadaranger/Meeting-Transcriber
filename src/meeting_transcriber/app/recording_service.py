@@ -27,7 +27,7 @@ from meeting_transcriber.capture.manifest import (
     CaptureManifest,
 )
 from meeting_transcriber.capture.preflight import AudioSourcePreflight
-from meeting_transcriber.capture.recorder import DualSourceCapture
+from meeting_transcriber.capture.recorder import CaptureHealth, DualSourceCapture
 from meeting_transcriber.capture.streams import AudioStreamFactory, SourceCaptureConfig
 from meeting_transcriber.domain.session import MeetingSession, SessionState
 
@@ -68,6 +68,8 @@ class CoordinatedCapture(Protocol):
     def resume(self) -> None: ...
 
     def stop(self, *, timeout_seconds: float = 5.0) -> CaptureManifest: ...
+
+    def health(self) -> CaptureHealth: ...
 
 
 class CoordinatedCaptureFactory(Protocol):
@@ -146,6 +148,8 @@ class RecordingWorkflow(Protocol):
     def resume(self) -> MeetingSession: ...
 
     def latest_levels(self) -> RecordingLevels: ...
+
+    def capture_health(self) -> CaptureHealth: ...
 
 
 def build_dual_source_capture(
@@ -226,6 +230,14 @@ class MeetingRecordingService:
     def latest_levels(self) -> RecordingLevels:
         with self._level_lock:
             return self._latest_levels
+
+    def capture_health(self) -> CaptureHealth:
+        """Poll the active capture for a failed or silent source during the meeting."""
+
+        active = self._active
+        if active is None:
+            return CaptureHealth()
+        return active.capture.health()
 
     def start_preflight(
         self,

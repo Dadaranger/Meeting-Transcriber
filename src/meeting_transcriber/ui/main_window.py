@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import platform
 import sys
 from collections.abc import Callable
@@ -81,6 +82,8 @@ from meeting_transcriber.ui.recording_page import RecordingPage
 from meeting_transcriber.ui.review_page import TranscriptReviewPage
 from meeting_transcriber.ui.scrolling import VerticalScrollContent
 from meeting_transcriber.ui.transcription_page import TranscriptionPage
+
+logger = logging.getLogger(__name__)
 
 APP_STYLE = """
 QWidget {
@@ -164,6 +167,10 @@ QLabel#statusPill {
     border-radius: 10px;
     padding: 5px 10px;
     font-size: 12px;
+    font-weight: 650;
+}
+QLabel#captureWarning {
+    color: #ffd27a;
     font-weight: 650;
 }
 QLabel#recordingPill {
@@ -747,6 +754,10 @@ class MainWindow(QMainWindow):
         self.storage_timer = QTimer(self)
         self.storage_timer.setInterval(5_000)
         self.storage_timer.timeout.connect(self._refresh_storage_status)
+        self.capture_health_timer = QTimer(self)
+        self.capture_health_timer.setInterval(1_000)
+        self.capture_health_timer.timeout.connect(self._check_capture_health)
+        self._capture_stall_reported = False
         self._last_storage_health: StorageHealth | None = None
         self.transcription_timer = QTimer(self)
         self.transcription_timer.setInterval(250)
@@ -947,6 +958,8 @@ class MainWindow(QMainWindow):
         self.recording_page.show_recording(session)
         self._refresh_levels()
         self.level_timer.start()
+        self._capture_stall_reported = False
+        self.capture_health_timer.start()
         self.global_recording_indicator.setText("● RECORDING")
         self.global_recording_indicator.show()
         self._set_navigation_enabled(False)
@@ -1017,7 +1030,33 @@ class MainWindow(QMainWindow):
         self.level_timer.start()
         self.statusBar().showMessage(f"Recording - {session.title}")
 
-    def _stop_recording(self) -> None:
+    def _check_capture_health(self) -> None:
+        if not self.recording_service.is_recording:
+            self.capture_health_timer.stop()
+            return
+        health = self.recording_service.capture_health()
+        if health.failed:
+            logger.error("Stopping recording after capture failure: %s", "; ".join(health.failures))
+            self._stop_recording(failure_reason="; ".join(health.failures))
+            return
+        stalled = bool(health.stalled_sources)
+        if stalled and not self._capture_stall_reported:
+            names = ", ".join(source.value.replace("_", " ") for source in health.stalled_sources)
+            message = (
+                f"No audio is arriving from the {names}. Check that the device is still "
+                "connected and not muted; recording continues."
+            )
+            logger.warning("Capture stalled: %s", names)
+            self.recording_page.show_capture_warning(message)
+            self.statusBar().showMessage(message)
+        elif not stalled and self._capture_stall_reported:
+            logger.info("Capture resumed after a stall")
+            self.recording_page.show_capture_warning(None)
+            self.statusBar().showMessage("Audio is arriving again - recording continues", 10_000)
+        self._capture_stall_reported = stalled
+
+    def _stop_recording(self, failure_reason: str | None = None) -> None:
+        self.capture_health_timer.stop()
         try:
             result = self.recording_service.stop()
         except RecordingWorkflowError as error:
@@ -1028,12 +1067,16 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(
                     f"Recording interrupted - recoverable audio retained for {result.session.title}"
                 )
-                QMessageBox.warning(
-                    self,
-                    "Recording interrupted",
-                    "The capture reported an interruption. Recoverable audio and diagnostics "
-                    "were retained locally.",
+                detail = (
+                    "Recording stopped automatically because an audio source failed:\n"
+                    f"{failure_reason}\n\n"
+                    "Audio captured before the failure was kept. You can recover and "
+                    "transcribe it from History, then start a new recording."
+                    if failure_reason
+                    else "The capture reported an interruption. Recoverable audio and "
+                    "diagnostics were retained locally."
                 )
+                QMessageBox.warning(self, "Recording interrupted", detail)
             else:
                 self.statusBar().showMessage(
                     f"Recording saved locally - {result.session.title}",

@@ -217,3 +217,169 @@ def test_dual_capture_requires_one_device_of_each_kind(tmp_path: Path) -> None:
             (microphone_config, microphone_config),
             FakeStreamFactory({}),
         )
+
+
+class ScriptedStream:
+    """Return scripted reads and advance a fake clock by each read's real-time duration."""
+
+    def __init__(self, script: list[tuple[bytes, int]], clock: list[int], stop: Event):
+        self.script = list(script)
+        self.clock = clock
+        self.stop_event = stop
+
+    def start(self) -> None:
+        pass
+
+    def read(self, frame_count: int) -> bytes:
+        del frame_count
+        if not self.script:
+            self.stop_event.set()
+            return b""
+        pcm, advance_ns = self.script.pop(0)
+        self.clock[0] += advance_ns
+        return pcm
+
+    def stop(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+def _read_source_frames(directory: Path, source: AudioDeviceKind) -> bytes:
+    import wave
+
+    frames = b""
+    for path in sorted(directory.glob(f"{source.value}_*.wav")):
+        with wave.open(str(path), "rb") as wav_file:
+            frames += wav_file.readframes(wav_file.getnframes())
+    return frames
+
+
+def test_idle_source_is_padded_so_later_audio_keeps_its_real_position(tmp_path: Path) -> None:
+    from meeting_transcriber.capture.chunks import WavChunkWriter
+    from meeting_transcriber.capture.recorder import _SourceWorker
+
+    audio_format = AudioFormat(sample_rate=100, channels=1)
+    config = SourceCaptureConfig(
+        _device(AudioDeviceKind.SYSTEM_LOOPBACK, 2), audio_format, frames_per_buffer=2
+    )
+    tone = b"\x02\x00" * 2  # 2 frames = 20 ms at 100 Hz
+    clock = [0]
+    stop_event = Event()
+    script = (
+        [(tone, 20_000_000)] * 10  # 0.2 s of audio
+        + [(b"", 100_000_000)] * 10  # 1.0 s with no packets, like WASAPI loopback silence
+        + [(tone, 20_000_000)] * 10  # audio resumes at 1.2 s
+    )
+    writer = WavChunkWriter(tmp_path, AudioDeviceKind.SYSTEM_LOOPBACK, audio_format)
+    worker = _SourceWorker(
+        config,
+        ScriptedStream(script, clock, stop_event),
+        writer,
+        stop_event,
+        Event(),
+        0,
+        lambda: clock[0],
+        None,
+    )
+
+    worker.run()
+
+    samples = _read_source_frames(tmp_path, AudioDeviceKind.SYSTEM_LOOPBACK)
+    frames = [samples[index : index + 2] for index in range(0, len(samples), 2)]
+    resumed_at = next(index for index in range(20, len(frames)) if frames[index] != b"\x00\x00")
+    assert 0.95 <= resumed_at / 100 <= 1.2
+    assert worker.padded_frames > 0
+    assert not worker.errors
+
+
+def test_continuous_audio_is_never_padded(tmp_path: Path) -> None:
+    from meeting_transcriber.capture.chunks import WavChunkWriter
+    from meeting_transcriber.capture.recorder import _SourceWorker
+
+    audio_format = AudioFormat(sample_rate=100, channels=1)
+    config = SourceCaptureConfig(
+        _device(AudioDeviceKind.MICROPHONE, 1), audio_format, frames_per_buffer=2
+    )
+    clock = [0]
+    stop_event = Event()
+    # A worker stall leaves queued audio behind the clock; it must not be padded.
+    script = [(b"\x01\x00" * 2, 0)] * 50 + [(b"\x01\x00" * 2, 20_000_000)] * 5
+    clock[0] = 500_000_000
+    writer = WavChunkWriter(tmp_path, AudioDeviceKind.MICROPHONE, audio_format)
+    worker = _SourceWorker(
+        config,
+        ScriptedStream(script, clock, stop_event),
+        writer,
+        stop_event,
+        Event(),
+        0,
+        lambda: clock[0],
+        None,
+    )
+    stop_event.clear()
+
+    worker.run()
+
+    assert worker.frames_read >= 110
+    samples = _read_source_frames(tmp_path, AudioDeviceKind.MICROPHONE)
+    assert samples[: 110 * 2] == b"\x01\x00" * 110
+
+
+class SilentStream:
+    def start(self) -> None:
+        pass
+
+    def read(self, frame_count: int) -> bytes:
+        del frame_count
+        time.sleep(0.005)
+        return b""
+
+    def stop(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+def test_health_reports_a_failed_source_before_stop(tmp_path: Path) -> None:
+    microphone = FakeInputStream(b"\x01\x00" * 2, fail_after=1)
+    streams = {
+        AudioDeviceKind.MICROPHONE: microphone,
+        AudioDeviceKind.SYSTEM_LOOPBACK: FakeInputStream(b"\x02\x00" * 2),
+    }
+    capture = DualSourceCapture("session-health", tmp_path, _configs(), FakeStreamFactory(streams))
+    capture.start()
+    assert capture.health().failures == ()
+
+    assert microphone.failure_event.wait(timeout=1)
+    _wait_for(lambda: capture.health().failed)
+
+    assert any("Synthetic device loss" in failure for failure in capture.health().failures)
+    capture.stop()
+    assert capture.health().failures == ()
+
+
+def test_health_reports_a_microphone_that_stops_delivering_audio(tmp_path: Path) -> None:
+    capture = DualSourceCapture(
+        "session-stall",
+        tmp_path,
+        _configs(),
+        cast("FakeStreamFactory", _SilentFactory()),
+        gap_fill_threshold_seconds=None,
+        microphone_stall_seconds=0.05,
+    )
+    capture.start()
+    _wait_for(lambda: bool(capture.health().stalled_sources))
+
+    health = capture.health()
+    assert health.stalled_sources == (AudioDeviceKind.MICROPHONE,)
+    assert not health.failed
+    capture.stop()
+
+
+class _SilentFactory:
+    def open_input(self, config: SourceCaptureConfig) -> SilentStream:
+        del config
+        return SilentStream()
