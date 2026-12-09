@@ -196,6 +196,15 @@ continue rather than discarding the recording.
 Open **History**, select the completed meeting, and choose **Open saved TXT** or
 **Open folder**.
 
+## Reporting a problem
+
+Meeting Transcriber writes a diagnostic log of recording, transcription, and
+unexpected errors. Open **Diagnostics** and select **Open log folder**, then attach
+`meeting-transcriber.log` (and any numbered older copies) to your issue. The log
+contains device names, file paths, and error details but never meeting audio or
+transcript text, and Hugging Face access tokens are removed. It is kept to about
+6 MB in total.
+
 ## Known limitations
 
 - The Windows installer is not yet Authenticode-signed.

@@ -60,6 +60,7 @@ from meeting_transcriber.domain.transcript import TranscriptionJobState, Transcr
 from meeting_transcriber.infrastructure.paths import (
     default_application_settings_file,
     default_first_run_state_file,
+    default_log_directory,
     default_meetings_directory,
     default_models_directory,
 )
@@ -441,6 +442,7 @@ class DiagnosticCard(QFrame):
 class DiagnosticsPage(QWidget):
     setup_completed = Signal()
     meeting_folder_change_requested = Signal()
+    log_folder_requested = Signal()
 
     def __init__(
         self,
@@ -448,12 +450,14 @@ class DiagnosticsPage(QWidget):
         model_root: Path | None = None,
         meeting_root: Path | None = None,
         parent: QWidget | None = None,
+        log_directory: Path | None = None,
     ):
         super().__init__(parent)
         platform_capture = create_platform_capture_backend()
         self.audio_backend = audio_backend or platform_capture.devices
         self.model_root = model_root or default_models_directory()
         self.meeting_root = meeting_root or default_meetings_directory()
+        self.log_directory = log_directory or default_log_directory()
         root = QVBoxLayout(self)
         root.setContentsMargins(38, 32, 38, 32)
         root.setSpacing(15)
@@ -534,6 +538,20 @@ class DiagnosticsPage(QWidget):
             0,
             Qt.AlignmentFlag.AlignLeft,
         )
+        self.log_card = DiagnosticCard(
+            "Diagnostic log",
+            "Recording and transcription problems are written here. Share these files "
+            f"when reporting an issue; access tokens are removed.\n{self.log_directory}",
+        )
+        card_list.addWidget(self.log_card)
+        self.open_log_folder_button = QPushButton("Open log folder")
+        self.open_log_folder_button.setAccessibleName("Open diagnostic log folder")
+        self.open_log_folder_button.clicked.connect(self.log_folder_requested.emit)
+        card_list.addWidget(
+            self.open_log_folder_button,
+            0,
+            Qt.AlignmentFlag.AlignLeft,
+        )
         self.scroll_area.setWidget(scroll_content)
         root.addWidget(self.scroll_area, 1)
 
@@ -603,6 +621,7 @@ class MainWindow(QMainWindow):
         application_settings_store: ApplicationSettingsStore | None = None,
         audio_stream_factory: AudioStreamFactory | None = None,
         media_import_service: MediaImportWorkflow | None = None,
+        log_directory: Path | None = None,
     ):
         super().__init__()
         uses_default_storage = session_service is None
@@ -711,9 +730,11 @@ class MainWindow(QMainWindow):
         self.diagnostics_page = DiagnosticsPage(
             self.audio_backend,
             meeting_root=self.session_service.store.root,
+            log_directory=log_directory,
         )
         self.diagnostics_page.setup_completed.connect(self._complete_first_run_setup)
         self.diagnostics_page.meeting_folder_change_requested.connect(self._choose_meeting_folder)
+        self.diagnostics_page.log_folder_requested.connect(self._open_log_folder)
         self.diagnostics_page.choose_meeting_folder_button.setEnabled(
             self._owns_storage_services and self.application_settings_store is not None
         )
@@ -1234,6 +1255,19 @@ class MainWindow(QMainWindow):
             if self.transcript_store.transcript_file(session.session_id).is_file()
         )
         self.history_page.load_sessions(sessions, recoverable_ids, notes_ids, transcript_ids)
+
+    def _open_log_folder(self) -> None:
+        directory = self.diagnostics_page.log_directory
+        with suppress(OSError):
+            directory.mkdir(parents=True, exist_ok=True)
+        if self.folder_opener(directory):
+            self.statusBar().showMessage(f"Opened log folder - {directory}", 8_000)
+            return
+        QMessageBox.warning(
+            self,
+            "Log folder could not be opened",
+            f"Open this folder manually:\n{directory}",
+        )
 
     def _open_session_folder(self, session_id: str) -> None:
         directory = self.session_service.session_directory(session_id)

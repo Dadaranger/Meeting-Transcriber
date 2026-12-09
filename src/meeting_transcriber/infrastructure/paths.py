@@ -23,6 +23,10 @@ def default_application_data_directory() -> Path:
     return Path(application_data)
 
 
+def default_log_directory() -> Path:
+    return default_application_data_directory() / "logs"
+
+
 def default_first_run_state_file() -> Path:
     return default_application_data_directory() / "first-run.json"
 

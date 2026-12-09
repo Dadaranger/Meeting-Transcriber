@@ -939,3 +939,30 @@ def test_silent_microphone_shows_a_live_warning_and_clears_it(
     )
     window._stop_recording()
     assert workflow.stop_states == [SessionState.RECORDED]
+
+
+def test_diagnostics_opens_the_log_folder(qtbot: QtBot, tmp_path: Path) -> None:
+    opened: list[Path] = []
+
+    def fake_open_path(path: Path) -> bool:
+        opened.append(path)
+        return True
+
+    service = MeetingSessionService(SessionStore(tmp_path / "meetings"))
+    window = MainWindow(
+        service,
+        FakeAudioDiscovery(),
+        FakeRecordingWorkflow(service),
+        folder_opener=fake_open_path,
+        log_directory=tmp_path / "logs",
+    )
+    qtbot.addWidget(window)
+
+    qtbot.mouseClick(  # type: ignore[no-untyped-call]
+        window.diagnostics_page.open_log_folder_button,
+        Qt.MouseButton.LeftButton,
+    )
+
+    assert opened == [tmp_path / "logs"]
+    assert (tmp_path / "logs").is_dir()
+    assert str(tmp_path / "logs") in window.diagnostics_page.log_card.value_label.text()

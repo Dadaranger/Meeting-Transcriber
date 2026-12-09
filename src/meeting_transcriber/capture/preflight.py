@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Iterable
 from contextlib import suppress
@@ -12,6 +13,8 @@ from meeting_transcriber.capture.streams import (
     AudioStreamFactory,
     SourceCaptureConfig,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class _PreflightWorker(Thread):
@@ -43,6 +46,7 @@ class _PreflightWorker(Thread):
                     )
                 )
         except Exception as error:
+            logger.exception("%s source test failed", self.config.device.kind.value)
             self.errors.append(f"{self.config.device.kind.value}: {type(error).__name__}: {error}")
             self.stop_event.set()
         finally:

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import importlib
+import logging
+import platform
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -9,7 +11,8 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from meeting_transcriber import __version__
-from meeting_transcriber.infrastructure.paths import application_icon_path
+from meeting_transcriber.infrastructure.logging_setup import configure_logging
+from meeting_transcriber.infrastructure.paths import application_icon_path, default_log_directory
 from meeting_transcriber.ui.main_window import APP_STYLE, MainWindow
 
 
@@ -61,9 +64,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         return 0
     app = create_application([sys.argv[0], *arguments])
+    log_path = configure_logging(default_log_directory())
+    logging.getLogger(__name__).info(
+        "Meeting Transcriber %s starting on %s (Python %s); log file %s",
+        __version__,
+        platform.platform(),
+        platform.python_version(),
+        log_path,
+    )
     window = MainWindow()
     window.show()
-    return app.exec()
+    exit_code = app.exec()
+    logging.getLogger(__name__).info("Meeting Transcriber exited with code %s", exit_code)
+    return exit_code
 
 
 def _package_smoke_marker(arguments: Sequence[str]) -> Path | None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -30,6 +31,8 @@ from meeting_transcriber.capture.preflight import AudioSourcePreflight
 from meeting_transcriber.capture.recorder import CaptureHealth, DualSourceCapture
 from meeting_transcriber.capture.streams import AudioStreamFactory, SourceCaptureConfig
 from meeting_transcriber.domain.session import MeetingSession, SessionState
+
+logger = logging.getLogger(__name__)
 
 
 class RecordingWorkflowError(RuntimeError):
@@ -269,6 +272,7 @@ class MeetingRecordingService:
         try:
             preflight.start()
         except Exception as error:
+            logger.exception("Audio source test could not start")
             raise RecordingPreflightError("Audio source test could not start") from error
         self._active_preflight = preflight
 
@@ -280,6 +284,7 @@ class MeetingRecordingService:
         try:
             preflight.stop()
         except Exception as error:
+            logger.exception("Audio source test could not stop cleanly")
             raise RecordingPreflightError("Audio source test could not stop cleanly") from error
         finally:
             with self._level_lock:
@@ -328,10 +333,12 @@ class MeetingRecordingService:
             )
             capture.start()
         except Exception as error:
+            logger.exception("Audio capture could not start for session %s", session_id)
             self.session_service.transition_state(session_id, SessionState.INTERRUPTED)
             raise RecordingStartError("Audio capture could not start") from error
 
         self._active = _ActiveRecording(session_id, capture)
+        logger.info("Recording started for session %s", session_id)
         return recording_session
 
     def stop(self) -> RecordingStopResult:
@@ -341,6 +348,7 @@ class MeetingRecordingService:
         try:
             manifest = active.capture.stop()
         except Exception as error:
+            logger.exception("Audio capture could not stop cleanly")
             self._active = None
             self.session_service.transition_state(active.session_id, SessionState.INTERRUPTED)
             raise RecordingStopError("Audio capture could not stop cleanly") from error
@@ -351,9 +359,13 @@ class MeetingRecordingService:
             if manifest.state is CaptureJournalState.INTERRUPTED or manifest.errors
             else SessionState.RECORDED
         )
+        if manifest.errors:
+            logger.warning("Recording ended with capture errors: %s", "; ".join(manifest.errors))
+        logger.info("Recording stopped for session %s as %s", active.session_id, target.value)
         try:
             session = self.session_service.transition_state(active.session_id, target)
         except (OSError, ValueError) as error:
+            logger.exception("Recording state could not be persisted")
             raise RecordingStopError(
                 "Audio capture stopped, but the meeting state could not be persisted"
             ) from error
@@ -397,6 +409,7 @@ class MeetingRecordingService:
         try:
             active.capture.pause()
         except Exception as error:
+            logger.exception("Audio capture could not pause cleanly")
             raise RecordingWorkflowError("Audio capture could not pause cleanly") from error
         try:
             session = self.session_service.transition_state(active.session_id, SessionState.PAUSED)
@@ -418,6 +431,7 @@ class MeetingRecordingService:
         try:
             active.capture.resume()
         except Exception as error:
+            logger.exception("Audio capture could not resume cleanly")
             raise RecordingWorkflowError("Audio capture could not resume cleanly") from error
         try:
             return self.session_service.transition_state(active.session_id, SessionState.RECORDING)
