@@ -41,7 +41,8 @@ from meeting_transcriber.storage.meeting_notes_store import (
 from meeting_transcriber.storage.review_store import ReviewStore
 from meeting_transcriber.storage.session_store import SessionStore
 from meeting_transcriber.storage.transcript_store import TranscriptStore
-from meeting_transcriber.ui.main_window import APP_STYLE, MainWindow
+from meeting_transcriber.ui.main_window import MainWindow
+from meeting_transcriber.ui.style import APP_STYLE
 
 
 class FakeAudioDiscovery:

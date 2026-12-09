@@ -8,11 +8,9 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QProgressBar,
     QPushButton,
-    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -27,17 +25,7 @@ from meeting_transcriber.domain.transcript import (
 from meeting_transcriber.infrastructure.paths import default_models_directory
 from meeting_transcriber.processing.engine import MODEL_PROFILES
 from meeting_transcriber.ui.scrolling import create_scrollable_page, reset_scroll_position
-
-
-def _label(text: str, object_name: str | None = None, *, wrap: bool = False) -> QLabel:
-    label = QLabel(text)
-    if object_name is not None:
-        label.setObjectName(object_name)
-    label.setWordWrap(wrap)
-    if wrap:
-        label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
-        label.setMinimumWidth(0)
-    return label
+from meeting_transcriber.ui.widgets import make_label as _label
 
 
 class TranscriptionPage(QWidget):

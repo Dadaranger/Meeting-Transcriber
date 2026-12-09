@@ -13,7 +13,8 @@ from PySide6.QtWidgets import QApplication
 from meeting_transcriber import __version__
 from meeting_transcriber.infrastructure.logging_setup import configure_logging
 from meeting_transcriber.infrastructure.paths import application_icon_path, default_log_directory
-from meeting_transcriber.ui.main_window import APP_STYLE, MainWindow
+from meeting_transcriber.ui.main_window import MainWindow
+from meeting_transcriber.ui.style import APP_STYLE
 
 
 def create_application(argv: Sequence[str] | None = None) -> QApplication:
