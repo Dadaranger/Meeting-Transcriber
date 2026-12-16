@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -24,6 +25,7 @@ from meeting_transcriber.domain.transcript import (
 )
 from meeting_transcriber.infrastructure.paths import default_models_directory
 from meeting_transcriber.processing.engine import MODEL_PROFILES
+from meeting_transcriber.processing.model_library import ModelAvailability, ModelStatus
 from meeting_transcriber.ui.scrolling import create_scrollable_page, reset_scroll_position
 from meeting_transcriber.ui.widgets import make_label as _label
 
@@ -38,6 +40,7 @@ class TranscriptionPage(QWidget):
         super().__init__(parent)
         self._session_id: str | None = None
         self._output_path: Path | None = None
+        self._model_statuses: dict[str, ModelStatus] = {}
 
         root, self.scroll_area = create_scrollable_page(
             self,
@@ -312,7 +315,8 @@ class TranscriptionPage(QWidget):
                 else:
                     self.progress_title.setText("Preparing audio and model")
                     self.progress_detail.setText(
-                        "Checking the selected speech model and validating prepared audio."
+                        "Converting the recording and loading the speech model. This can "
+                        "take a few minutes for a long meeting before progress appears."
                     )
             return
         self.progress_card.hide()
@@ -337,6 +341,29 @@ class TranscriptionPage(QWidget):
     def reset_cancel_control(self) -> None:
         self.cancel_button.setEnabled(True)
 
+    def set_model_statuses(self, statuses: Iterable[ModelStatus]) -> None:
+        """Show which models are ready and default to one that needs no download."""
+
+        self._model_statuses = {status.model_name: status for status in statuses}
+        selected = self._selected_profile()
+        if selected is not None and not self._profile_ready(selected):
+            for index in range(self.profile_combo.count()):
+                candidate = TranscriptionProfile(str(self.profile_combo.itemData(index)))
+                if self._profile_ready(candidate):
+                    self.profile_combo.setCurrentIndex(index)
+                    break
+        self._update_profile_description()
+
+    def _selected_profile(self) -> TranscriptionProfile | None:
+        try:
+            return TranscriptionProfile(str(self.profile_combo.currentData()))
+        except ValueError:
+            return None
+
+    def _profile_ready(self, profile: TranscriptionProfile) -> bool:
+        status = self._model_statuses.get(MODEL_PROFILES[profile].model_name)
+        return status is not None and status.ready
+
     def _update_profile_description(self, *_args: object) -> None:
         raw_profile = self.profile_combo.currentData()
         try:
@@ -344,8 +371,20 @@ class TranscriptionPage(QWidget):
         except ValueError:
             return
         settings = MODEL_PROFILES[profile]
+        status = self._model_statuses.get(settings.model_name)
+        if status is None:
+            readiness = ""
+        elif status.availability is ModelAvailability.INCLUDED:
+            readiness = "Ready: this model is included with the app. "
+        elif status.availability is ModelAvailability.DOWNLOADED:
+            readiness = "Ready: this model is already downloaded. "
+        else:
+            readiness = (
+                "Not downloaded yet: get it on the Models page first, or tick the "
+                "download box below. "
+            )
         self.profile_description.setText(
-            f"Model: {settings.model_name}; decoding beam: {settings.beam_size}. "
+            f"{readiness}Model: {settings.model_name}; decoding beam: {settings.beam_size}. "
             f"Larger profiles need more memory and processing time. Cache: "
             f"{default_models_directory()}."
         )

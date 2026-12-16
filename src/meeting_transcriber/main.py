@@ -56,6 +56,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
                 if getattr(sys, "frozen", False) and not mac_system_audio_helper_path().is_file():
                     raise RuntimeError("The packaged macOS system-audio helper is missing")
+            if getattr(sys, "frozen", False):
+                from meeting_transcriber.infrastructure.paths import bundled_models_directory
+                from meeting_transcriber.processing.model_library import (
+                    BUNDLED_MODEL_NAME,
+                    bundled_model_directory,
+                )
+
+                if bundled_model_directory(BUNDLED_MODEL_NAME, bundled_models_directory()) is None:
+                    raise RuntimeError("The packaged Fast speech model is missing")
         app = create_application(["meeting-transcriber", "-platform", "offscreen"])
         app.processEvents()
         if package_smoke_marker is not None:

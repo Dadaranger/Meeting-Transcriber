@@ -9,6 +9,7 @@ on:
       - "scripts/build_macos.sh"
       - "scripts/build_windows.ps1"
       - "scripts/build_installer.ps1"
+      - "scripts/fetch_bundled_model.py"
       - "scripts/generate_icon.py"
       - "scripts/generate_macos_icon.py"
       - "src/**"

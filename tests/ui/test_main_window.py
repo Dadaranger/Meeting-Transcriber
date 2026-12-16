@@ -271,7 +271,7 @@ def test_main_window_exposes_home_and_diagnostics_pages(qtbot: QtBot, tmp_path: 
 
     assert window.isVisible()
     assert window.windowTitle() == "Meeting Transcriber"
-    assert window.pages.count() == 6
+    assert window.pages.count() == 7
     assert window.pages.currentWidget() is window.home_page
 
 
@@ -499,6 +499,7 @@ def test_main_window_controls_have_keyboard_routes_and_accessible_names(
     assert window.home_button.shortcut().toString() == "Alt+1"
     assert window.history_button.shortcut().toString() == "Alt+2"
     assert window.diagnostics_button.shortcut().toString() == "Alt+3"
+    assert window.models_button.shortcut().toString() == "Alt+4"
     assert window.new_meeting_shortcut.key().toString() == "Ctrl+N"
     assert all(button.accessibleName() for button in window.findChildren(QPushButton))
 
@@ -967,3 +968,21 @@ def test_diagnostics_opens_the_log_folder(qtbot: QtBot, tmp_path: Path) -> None:
     assert opened == [tmp_path / "logs"]
     assert (tmp_path / "logs").is_dir()
     assert str(tmp_path / "logs") in window.diagnostics_page.log_card.value_label.text()
+
+
+def test_models_navigation_opens_the_speech_model_page(qtbot: QtBot, tmp_path: Path) -> None:
+    window = MainWindow(
+        MeetingSessionService(SessionStore(tmp_path)),
+        FakeAudioDiscovery(),
+    )
+    qtbot.addWidget(window)
+
+    window.models_button.click()
+
+    assert window.pages.currentWidget() is window.models_page
+    assert set(window.models_page.cards) == {"small", "medium", "large-v3"}
+
+    window._model_download_activity_changed(True)
+    assert not window.home_button.isEnabled()
+    window._model_download_activity_changed(False)
+    assert window.home_button.isEnabled()

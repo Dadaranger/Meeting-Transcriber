@@ -99,8 +99,9 @@ or downloaded speech models.
    level meters react before recording.
 4. Start the recording. Pause or resume when needed, then stop when the meeting ends.
 5. Open **History**, select the meeting, and choose offline transcription.
-6. Select a language and accuracy profile. The first run for a profile requires you
-   to allow its speech-model download; later runs use the local cache.
+6. Select a language and accuracy profile. The **Fast** model is included with the
+   app and works offline straight away. Download **Balanced** or **Best accuracy**
+   once from the **Models** page before you need them; later runs use the local cache.
 7. When processing finishes, choose **Open saved TXT** to open the readable meeting
    file directly.
 
@@ -127,7 +128,8 @@ Imported videos must contain an audio track.
 
 Audio, transcripts, corrections, and TXT notes stay on your computer. The application
 has no account, cloud sync, or telemetry. A network connection is needed only when
-you explicitly approve a speech-model download.
+you download an extra speech model from the **Models** page or explicitly approve a
+download for a transcription run.
 
 By default, meetings are stored in:
 
@@ -187,8 +189,9 @@ with the correct language. A video without an audio track cannot be transcribed.
 
 **A speech model could not be downloaded**
 
-Confirm that the download checkbox is selected, check the internet connection and
-available disk space, then retry. Partial model downloads are retained so a retry can
+Open the **Models** page and press **Download** to see progress and the exact error.
+If it stays on "Connecting", the network is probably blocking huggingface.co; use the
+included **Fast** model or try another connection. Check available disk space, then retry. Partial model downloads are retained so a retry can
 continue rather than discarding the recording.
 
 **Where is my TXT file?**
