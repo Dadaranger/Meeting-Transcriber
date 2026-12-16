@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import cast
 from uuid import UUID
 
+import numpy as np
+import numpy.typing as npt
+
 from meeting_transcriber.domain.transcript import TranscriptSource
 from meeting_transcriber.processing.imported_media import (
     IMPORTED_AUDIO_NAME,
@@ -110,46 +113,44 @@ def _expected_output_frames(frame_count: int, sample_rate: int) -> int:
 def _downmix(samples: array[int], channels: int) -> array[int]:
     if channels == 1:
         return samples
-    mono = array("h")
+    # Vectorized: a per-sample Python loop made long meetings sit at 0% for minutes.
     complete_values = len(samples) - (len(samples) % channels)
-    for frame_start in range(0, complete_values, channels):
-        total = 0
-        for channel in range(channels):
-            total += samples[frame_start + channel]
-        mono.append(round(total / channels))
-    return mono
+    frames = np.frombuffer(samples, dtype=np.int16, count=complete_values).reshape(-1, channels)
+    totals = frames.sum(axis=1, dtype=np.int64)
+    return _to_sample_array(np.rint(totals / channels))
+
+
+def _to_sample_array(values: npt.NDArray[np.float64]) -> array[int]:
+    output = array("h")
+    output.frombytes(values.astype(np.int16).tobytes())
+    return output
 
 
 def _resample(samples: array[int], source_rate: int) -> array[int]:
     if source_rate == TARGET_SAMPLE_RATE:
         return samples
     output_frames = _expected_output_frames(len(samples), source_rate)
-    output = array("h")
+    source = np.frombuffer(samples, dtype=np.int16).astype(np.int64)
+    if output_frames == 0 or len(source) == 0:
+        return array("h")
     if source_rate > TARGET_SAMPLE_RATE:
-        for output_index in range(output_frames):
-            start = output_index * source_rate
-            end = (output_index + 1) * source_rate
-            first_source = start // TARGET_SAMPLE_RATE
-            last_source = (end - 1) // TARGET_SAMPLE_RATE
-            weighted_total = 0
-            for source_index in range(first_source, last_source + 1):
-                sample_start = source_index * TARGET_SAMPLE_RATE
-                sample_end = (source_index + 1) * TARGET_SAMPLE_RATE
-                overlap = min(end, sample_end) - max(start, sample_start)
-                weighted_total += samples[source_index] * overlap
-            output.append(round(weighted_total / source_rate))
-        return output
+        # Exact box filter: each output frame is the overlap-weighted mean of the source
+        # samples it covers, computed from a running integral of the source signal.
+        padded = np.concatenate((source, np.zeros(1, dtype=np.int64)))
+        prefix = np.concatenate((np.zeros(1, dtype=np.int64), np.cumsum(source)))
+        edges = np.arange(output_frames + 1, dtype=np.int64) * source_rate
+        whole = edges // TARGET_SAMPLE_RATE
+        integral = prefix[whole] * TARGET_SAMPLE_RATE + padded[whole] * (edges % TARGET_SAMPLE_RATE)
+        return _to_sample_array(np.rint(np.diff(integral) / source_rate))
 
-    for output_index in range(output_frames):
-        position = output_index * source_rate
-        left_index = min(position // TARGET_SAMPLE_RATE, len(samples) - 1)
-        right_index = min(left_index + 1, len(samples) - 1)
-        fraction = position % TARGET_SAMPLE_RATE
-        interpolated = (
-            samples[left_index] * (TARGET_SAMPLE_RATE - fraction) + samples[right_index] * fraction
-        ) / TARGET_SAMPLE_RATE
-        output.append(round(interpolated))
-    return output
+    positions = np.arange(output_frames, dtype=np.int64) * source_rate
+    left_index = np.minimum(positions // TARGET_SAMPLE_RATE, len(source) - 1)
+    right_index = np.minimum(left_index + 1, len(source) - 1)
+    fraction = positions % TARGET_SAMPLE_RATE
+    interpolated = (
+        source[left_index] * (TARGET_SAMPLE_RATE - fraction) + source[right_index] * fraction
+    ) / TARGET_SAMPLE_RATE
+    return _to_sample_array(np.rint(interpolated))
 
 
 def _normalize_wave(source: Path, destination: Path, header: _WaveHeader) -> int:
