@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Protocol, cast
 
 from meeting_transcriber.domain.transcript import TranscriptionProfile
+from meeting_transcriber.processing.model_library import bundled_model_directory
 from meeting_transcriber.processing.preparation import PreparedAudioChunk
 
 
@@ -183,7 +184,9 @@ class FasterWhisperEngine:
         allow_download: bool = False,
         model_factory: WhisperModelFactory = _load_whisper_model,
         model_manager: ModelManager | None = None,
+        bundled_models: Path | None = None,
     ):
+        self.bundled_models = bundled_models
         self.profile = profile
         self.profile_settings = MODEL_PROFILES[profile]
         self.model_cache = model_cache
@@ -318,11 +321,13 @@ class FasterWhisperEngine:
         if self._model is not None:
             return self._model
         self.model_cache.mkdir(parents=True, exist_ok=True)
+        # A model shipped inside the app loads from its directory with no network lookup.
+        bundled = bundled_model_directory(self.model_name, self.bundled_models)
         try:
             self._model = cast(
                 _WhisperModel,
                 self.model_factory(
-                    self.model_name,
+                    str(bundled) if bundled is not None else self.model_name,
                     device=self.device,
                     compute_type=self.compute_type,
                     download_root=str(self.model_cache),

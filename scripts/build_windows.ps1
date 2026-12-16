@@ -17,6 +17,9 @@ try {
     & uv run --frozen --extra packaging --extra transcription python scripts/generate_icon.py
     if ($LASTEXITCODE -ne 0) { throw "Icon generation failed." }
 
+    & uv run --frozen --extra packaging --extra transcription python scripts/fetch_bundled_model.py
+    if ($LASTEXITCODE -ne 0) { throw "Bundled speech model download failed." }
+
     $env:SOURCE_DATE_EPOCH = (& git log -1 --format=%ct).Trim()
     & uv run --frozen --extra packaging --extra transcription pyinstaller `
         --noconfirm `

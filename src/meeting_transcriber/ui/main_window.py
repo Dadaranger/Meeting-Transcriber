@@ -26,6 +26,7 @@ from meeting_transcriber.app.media_import_service import (
     MediaImportWorkflow,
     MeetingMediaImportService,
 )
+from meeting_transcriber.app.model_library_service import ModelLibrary, ModelLibraryService
 from meeting_transcriber.app.recording_service import (
     MeetingRecordingService,
     RecordingWorkflow,
@@ -52,6 +53,7 @@ from meeting_transcriber.capture.streams import AudioStreamFactory
 from meeting_transcriber.domain.session import SessionState
 from meeting_transcriber.domain.transcript import TranscriptionJobState, TranscriptionProfile
 from meeting_transcriber.infrastructure.paths import (
+    bundled_models_directory,
     default_application_settings_file,
     default_first_run_state_file,
     default_meetings_directory,
@@ -70,6 +72,7 @@ from meeting_transcriber.storage.transcript_store import TranscriptStore
 from meeting_transcriber.ui.diagnostics_page import DiagnosticsPage
 from meeting_transcriber.ui.history_page import HistoryPage
 from meeting_transcriber.ui.home_page import HomePage
+from meeting_transcriber.ui.models_page import ModelsPage
 from meeting_transcriber.ui.recording_page import RecordingPage
 from meeting_transcriber.ui.review_page import TranscriptReviewPage
 from meeting_transcriber.ui.transcription_page import TranscriptionPage
@@ -95,6 +98,7 @@ class MainWindow(QMainWindow):
         audio_stream_factory: AudioStreamFactory | None = None,
         media_import_service: MediaImportWorkflow | None = None,
         log_directory: Path | None = None,
+        model_library: ModelLibrary | None = None,
     ):
         super().__init__()
         uses_default_storage = session_service is None
@@ -148,6 +152,11 @@ class MainWindow(QMainWindow):
             self.transcript_store,
             default_models_directory(),
             review_store=self.review_store,
+            bundled_models=bundled_models_directory(),
+        )
+        self.model_library = model_library or ModelLibraryService(
+            default_models_directory(),
+            bundled_models_directory(),
         )
         self.media_import_service = media_import_service or MeetingMediaImportService(
             self.session_service
@@ -212,6 +221,9 @@ class MainWindow(QMainWindow):
             self._owns_storage_services and self.application_settings_store is not None
         )
         self.pages.addWidget(self.diagnostics_page)
+        self.models_page = ModelsPage(self.model_library)
+        self.models_page.download_activity_changed.connect(self._model_download_activity_changed)
+        self.pages.addWidget(self.models_page)
 
         shell_layout.addWidget(sidebar)
         shell_layout.addWidget(self.pages, 1)
@@ -333,6 +345,7 @@ class MainWindow(QMainWindow):
             transcript_store,
             default_models_directory(),
             review_store=review_store,
+            bundled_models=bundled_models_directory(),
         )
         abandoned_sessions = session_service.recover_abandoned_recordings()
         recovered_transcriptions = transcription_service.recover_interrupted_jobs()
@@ -612,10 +625,31 @@ class MainWindow(QMainWindow):
         if run_checks:
             self.diagnostics_page.run_all_checks()
 
-    def _open_transcription(self, session_id: str) -> None:
+    def _show_models(self) -> None:
         if self.recording_service.is_recording or self.transcription_service.is_processing:
             return
+        self.storage_timer.stop()
+        self.models_page.refresh()
+        self.pages.setCurrentWidget(self.models_page)
+        self.models_button.setChecked(True)
+
+    def _model_download_activity_changed(self, active: bool) -> None:
+        # Keep the user on the Models page so a transcription cannot start mid-download.
+        self._set_navigation_enabled(not active)
+        self.statusBar().showMessage(
+            "Downloading a speech model" if active else "Speech model download finished",
+            0 if active else 8_000,
+        )
+
+    def _open_transcription(self, session_id: str) -> None:
+        if (
+            self.recording_service.is_recording
+            or self.transcription_service.is_processing
+            or self.model_library.is_downloading
+        ):
+            return
         session = self.session_service.get_session(session_id)
+        self.transcription_page.set_model_statuses(self.model_library.statuses())
         self.transcription_page.load_session(
             session,
             self.transcription_service.job_for(session_id),
@@ -908,6 +942,7 @@ class MainWindow(QMainWindow):
         self.home_button.setEnabled(enabled)
         self.history_button.setEnabled(enabled)
         self.diagnostics_button.setEnabled(enabled)
+        self.models_button.setEnabled(enabled)
 
     def _refresh_levels(self) -> None:
         levels = self.recording_service.latest_levels()
@@ -931,6 +966,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         if self.recording_service.is_preflighting:
             self._stop_preflight()
+        if self.model_library.is_downloading:
+            # Finished parts stay in the cache, so the download resumes next time.
+            self.model_library.cancel()
         if self.transcription_service.is_processing:
             answer = QMessageBox.question(
                 self,
@@ -989,13 +1027,21 @@ class MainWindow(QMainWindow):
         self.home_button = QPushButton("Home")
         self.history_button = QPushButton("History")
         self.diagnostics_button = QPushButton("Diagnostics")
+        self.models_button = QPushButton("Models")
         self.home_button.setShortcut(QKeySequence("Alt+1"))
         self.history_button.setShortcut(QKeySequence("Alt+2"))
         self.diagnostics_button.setShortcut(QKeySequence("Alt+3"))
+        self.models_button.setShortcut(QKeySequence("Alt+4"))
         self.home_button.setToolTip("Home (Alt+1)")
         self.history_button.setToolTip("History (Alt+2)")
         self.diagnostics_button.setToolTip("Diagnostics (Alt+3)")
-        for button in (self.home_button, self.history_button, self.diagnostics_button):
+        self.models_button.setToolTip("Speech models (Alt+4)")
+        for button in (
+            self.home_button,
+            self.history_button,
+            self.diagnostics_button,
+            self.models_button,
+        ):
             button.setCheckable(True)
             button.setAutoExclusive(True)
             layout.addWidget(button)
@@ -1003,6 +1049,7 @@ class MainWindow(QMainWindow):
         self.home_button.clicked.connect(self._show_home)
         self.history_button.clicked.connect(self._show_history)
         self.diagnostics_button.clicked.connect(lambda: self._show_diagnostics())
+        self.models_button.clicked.connect(self._show_models)
 
         layout.addStretch()
         privacy = _label(

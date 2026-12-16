@@ -30,6 +30,8 @@ swiftc \
 uv run --frozen --extra packaging --extra transcription python scripts/generate_macos_icon.py
 iconutil --convert icns --output "$icon" "$iconset"
 
+uv run --frozen --extra packaging --extra transcription python scripts/fetch_bundled_model.py
+
 version="$(uv run --frozen python -c 'from meeting_transcriber import __version__; print(__version__)')"
 export MEETING_TRANSCRIBER_VERSION="$version"
 export MEETING_TRANSCRIBER_MAC_AUDIO_HELPER="$helper"

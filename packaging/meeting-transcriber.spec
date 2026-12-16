@@ -13,12 +13,28 @@ faster_whisper_datas, faster_whisper_binaries, faster_whisper_imports = collect_
 ctranslate_datas, ctranslate_binaries, ctranslate_imports = collect_all("ctranslate2")
 av_datas, av_binaries, av_imports = collect_all("av")
 
+bundled_model_root = repository_root / "build" / "bundled-models"
+bundled_model_files = sorted(
+    path
+    for path in bundled_model_root.glob("*/*")
+    if path.is_file() and not path.name.startswith(".")
+)
+if not any(path.name == "model.bin" for path in bundled_model_files):
+    raise FileNotFoundError(
+        "The bundled speech model is missing; run scripts/fetch_bundled_model.py first."
+    )
+bundled_model_datas = [
+    (str(path), f"meeting_transcriber/bundled_models/{path.parent.name}")
+    for path in bundled_model_files
+]
+
 analysis = Analysis(
     [str(source_root / "meeting_transcriber" / "__main__.py")],
     pathex=[str(source_root)],
     binaries=faster_whisper_binaries + ctranslate_binaries + av_binaries,
     datas=(
         [(str(asset_root / "meeting-transcriber.svg"), "meeting_transcriber/assets")]
+        + bundled_model_datas
         + faster_whisper_datas
         + ctranslate_datas
         + av_datas

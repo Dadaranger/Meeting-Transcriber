@@ -304,3 +304,53 @@ def test_default_model_loader_reports_missing_optional_runtime(
             download_root="models",
             local_files_only=True,
         )
+
+
+def test_engine_loads_the_model_included_with_the_app_without_downloading(
+    tmp_path: Path,
+) -> None:
+    bundled = tmp_path / "bundled"
+    (bundled / "small").mkdir(parents=True)
+    for name in ("config.json", "model.bin", "tokenizer.json"):
+        (bundled / "small" / name).write_bytes(b"x")
+    factory = FakeModelFactory(FakeModel())
+    manager = FakeModelManager()
+    engine = FasterWhisperEngine(
+        TranscriptionProfile.FAST,
+        tmp_path / "models",
+        allow_download=True,
+        model_factory=factory,
+        model_manager=manager,
+        bundled_models=bundled,
+    )
+
+    engine.prepare(
+        cancel_requested=lambda: False,
+        progress_callback=lambda _downloaded, _total: None,
+    )
+
+    assert manager.calls == []
+    assert factory.calls == [
+        (str(bundled / "small"), "cpu", "int8", str(tmp_path / "models"), True)
+    ]
+
+
+def test_engine_ignores_an_included_model_for_other_profiles(tmp_path: Path) -> None:
+    bundled = tmp_path / "bundled"
+    (bundled / "small").mkdir(parents=True)
+    for name in ("config.json", "model.bin", "tokenizer.json"):
+        (bundled / "small" / name).write_bytes(b"x")
+    factory = FakeModelFactory(FakeModel())
+    engine = FasterWhisperEngine(
+        TranscriptionProfile.BALANCED,
+        tmp_path / "models",
+        model_factory=factory,
+        bundled_models=bundled,
+    )
+
+    engine.prepare(
+        cancel_requested=lambda: False,
+        progress_callback=lambda _downloaded, _total: None,
+    )
+
+    assert factory.calls == [("medium", "cpu", "int8", str(tmp_path / "models"), True)]

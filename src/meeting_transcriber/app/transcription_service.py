@@ -122,7 +122,10 @@ class TranscriptionWorkflow(Protocol):
     def recover_interrupted_jobs(self) -> list[TranscriptionJob]: ...
 
 
-def _default_engine_factory(model_cache: Path) -> TranscriptionEngineFactory:
+def _default_engine_factory(
+    model_cache: Path,
+    bundled_models: Path | None = None,
+) -> TranscriptionEngineFactory:
     def build(
         profile: TranscriptionProfile,
         *,
@@ -132,6 +135,7 @@ def _default_engine_factory(model_cache: Path) -> TranscriptionEngineFactory:
             profile,
             model_cache,
             allow_download=allow_download,
+            bundled_models=bundled_models,
         )
 
     return build
@@ -151,11 +155,15 @@ class MeetingTranscriptionService:
         notes_store: MeetingNotesWriter | None = None,
         review_store: ReviewStore | None = None,
         remote_speaker_processor: RemoteSpeakerProcessor | None = None,
+        bundled_models: Path | None = None,
     ):
         self.session_service = session_service
         self.transcript_store = transcript_store
         self.preparer = preparer or AudioPreparationService()
-        self.engine_factory = engine_factory or _default_engine_factory(model_cache)
+        self.engine_factory = engine_factory or _default_engine_factory(
+            model_cache,
+            bundled_models,
+        )
         self.notes_store = notes_store or MeetingNotesStore(transcript_store.meeting_root)
         self.review_store = review_store or ReviewStore(transcript_store.meeting_root)
         self.remote_speaker_processor = remote_speaker_processor or RemoteSpeakerService(

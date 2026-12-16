@@ -14,6 +14,12 @@ def default_models_directory() -> Path:
     return default_application_data_directory() / "models"
 
 
+def bundled_models_directory() -> Path:
+    """Speech models shipped inside the packaged app (absent in a source checkout)."""
+
+    return Path(__file__).resolve().parents[1] / "bundled_models"
+
+
 def default_application_data_directory() -> Path:
     application_data = QStandardPaths.writableLocation(
         QStandardPaths.StandardLocation.AppLocalDataLocation
